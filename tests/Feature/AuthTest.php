@@ -134,6 +134,23 @@ final class AuthTest extends AppTestCase
         self::assertStringContainsString('suspended', $this->post('/login', ['email' => $this->email($supervisor), 'password' => self::PASSWORD])->body);
     }
 
+    public function testAnUnconfirmedStudentCanRecoverByResettingButASupervisorStillWaits(): void
+    {
+        $new = ['password' => 'green kettle moon', 'password_confirm' => 'green kettle moon'];
+        $student = $this->student()['user_id'];
+        $this->db->update('users', $student, ['status' => 'pending']);
+        $this->post('/forgot-password', ['email' => $this->email($student)]);
+        preg_match('/reset-password\?token=([0-9a-f]{64})/', (string) file_get_contents($this->mailFiles()[0]), $match);
+        $this->post('/reset-password', $new + ['token' => $match[1] ?? '']);
+        $this->assertRedirect('/dashboard', $this->post('/login', ['email' => $this->email($student), 'password' => 'green kettle moon']));
+
+        // Supervisors need the coordinator's approval, which a reset must not get round.
+        $supervisor = $this->user(Role::INDUSTRIAL);
+        $this->db->update('users', $supervisor, ['status' => 'pending']);
+        $this->post('/forgot-password', ['email' => $this->email($supervisor)]);
+        self::assertCount(1, $this->mailFiles());
+    }
+
     public function testExpiredResetLinksAreRefused(): void
     {
         $id = $this->student()['user_id'];

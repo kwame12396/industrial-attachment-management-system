@@ -120,10 +120,10 @@ final class Auth
         $this->resolved = true;
     }
 
-    /** Says nothing about whether the account exists. */
+    /** Says nothing about whether the account exists. Unconfirmed students can use it too, because the link proves who owns the email. */
     public function requestReset(string $email): void
     {
-        $row = $this->db->one("SELECT id, email, full_name FROM users WHERE email = ? AND status = 'active'", [mb_strtolower($email)]);
+        $row = $this->db->one("SELECT id, email, full_name FROM users WHERE email = ? AND (status = 'active' OR (status = 'pending' AND role = 'student'))", [mb_strtolower($email)]);
         if ($row === null || !$this->claimEmail((int) $row['id'])) {
             return;
         }
@@ -192,18 +192,19 @@ final class Auth
     public function userForToken(string $token): ?int
     {
         $row = $this->db->one(
-            "SELECT id FROM users WHERE reset_token_hash = ? AND reset_expires_at > ? AND status = 'active'",
+            "SELECT id FROM users WHERE reset_token_hash = ? AND reset_expires_at > ? AND (status = 'active' OR (status = 'pending' AND role = 'student'))",
             [hash('sha256', $token), date('Y-m-d H:i:s')],
         );
 
         return $row === null ? null : (int) $row['id'];
     }
 
-    /** Also signs the account out everywhere else and uses up any reset link. */
+    /** Also signs the account out everywhere else, uses up any link and counts as a student confirming their email. */
     public function setPassword(int $userId, string $password): void
     {
         $this->db->run(
-            'UPDATE users SET password_hash = ?, session_version = session_version + 1, reset_token_hash = NULL, reset_expires_at = NULL WHERE id = ?',
+            "UPDATE users SET password_hash = ?, session_version = session_version + 1, reset_token_hash = NULL, reset_expires_at = NULL,
+                    status = IF(status = 'pending' AND role = 'student', 'active', status) WHERE id = ?",
             [PasswordPolicy::hash($password), $userId],
         );
         $row = $this->db->one('SELECT email FROM users WHERE id = ?', [$userId]);

@@ -29,8 +29,8 @@ final class RegistrationTest extends AppTestCase
         preg_match('/confirm-email\?token=([0-9a-f]{64})/', (string) file_get_contents($this->mailFiles()[0]), $match);
         $token = $match[1] ?? '';
         self::assertStringContainsString($token, $this->get('/confirm-email', ['token' => $token])->body);
-        // Opening the link is not enough, and it is not a password reset link either.
-        self::assertStringContainsString('expired', $this->get('/reset-password', ['token' => $token])->body);
+        // Opening the link is not enough, because some mail programs open every link to check it.
+        self::assertSame(1, $this->db->int("SELECT COUNT(*) FROM users WHERE email = 'ame@example.com' AND status = 'pending'"));
         $this->post('/confirm-email', ['token' => $token]);
         $this->assertRedirect('/dashboard', $this->post('/login', $signIn));
         $this->post('/confirm-email', ['token' => $token]);

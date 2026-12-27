@@ -101,6 +101,39 @@ final class AuthTest extends AppTestCase
         $this->assertRedirect('/dashboard', $this->post('/login', ['email' => $this->email($id), 'password' => 'green kettle moon']));
     }
 
+    public function testAResetLiftsTheSignInPause(): void
+    {
+        $id = $this->student()['user_id'];
+        for ($i = 0; $i < 6; $i++) {
+            $this->post('/login', ['email' => $this->email($id), 'password' => 'wrong']);
+        }
+        $new = ['password' => 'green kettle moon', 'password_confirm' => 'green kettle moon'];
+        $this->post('/reset-password', $new + ['token' => substr($this->app()->auth->issueLink($id, 60), -64)]);
+        $this->assertRedirect('/dashboard', $this->post('/login', ['email' => $this->email($id), 'password' => 'green kettle moon']));
+    }
+
+    public function testAnInvitedPersonCanAskForAnotherLinkButNotManyAtOnce(): void
+    {
+        $id = $this->universitySupervisor()['user_id'];
+        $this->app()->auth->invite($id, $this->email($id), 'Test Person');
+        for ($i = 0; $i < 3; $i++) {
+            $this->post('/forgot-password', ['email' => $this->email($id)]);
+        }
+        self::assertCount(2, $this->mailFiles());
+    }
+
+    public function testSuspendingAnOrganizationEndsItsSupervisorsAccess(): void
+    {
+        $organization = $this->organization();
+        $supervisor = $this->industrialSupervisor($organization)['user_id'];
+        $this->signIn($supervisor);
+        self::assertSame(200, $this->get('/dashboard')->status);
+
+        $this->db->update('organizations', $organization, ['status' => 'suspended']);
+        $this->assertRedirect('/', $this->get('/dashboard'));
+        self::assertStringContainsString('suspended', $this->post('/login', ['email' => $this->email($supervisor), 'password' => self::PASSWORD])->body);
+    }
+
     public function testExpiredResetLinksAreRefused(): void
     {
         $id = $this->student()['user_id'];

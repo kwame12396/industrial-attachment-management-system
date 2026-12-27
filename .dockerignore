@@ -3,3 +3,7 @@
 vendor
 tests
 docs
+storage/uploads/*
+storage/mail/*
+storage/logs/*
+!storage/*/.gitkeep

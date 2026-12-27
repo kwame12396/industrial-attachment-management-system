@@ -28,6 +28,17 @@ final class Validator
         return $value;
     }
 
+    /** Names go into emails, so anything that could pass for a link is refused. */
+    public function personName(string $key, string $label): string
+    {
+        $value = $this->text($key, $label, 120);
+        if ($value !== '' && preg_match("/^(?!.*\\.\\S)[\\p{L}\\p{M}][\\p{L}\\p{M}'’ .-]*$/uD", $value) !== 1) {
+            $this->fail($key, 'Use letters, spaces, hyphens and apostrophes. Put a space after a full stop.');
+        }
+
+        return $value;
+    }
+
     public function email(string $key = 'email'): string
     {
         $value = mb_strtolower($this->request->text($key));

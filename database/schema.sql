@@ -11,6 +11,7 @@ CREATE TABLE users (
     session_version INT UNSIGNED NOT NULL DEFAULT 1,
     reset_token_hash CHAR(64) NULL UNIQUE,
     reset_expires_at DATETIME NULL,
+    link_sent_at DATETIME NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_users_role (role, status)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;

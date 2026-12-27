@@ -15,7 +15,7 @@
         <?= $form->textarea('activities', 'What you worked on', $entry['activities'] ?? '', 'List the tasks you did, and what you learned from them.', 8) ?>
         <?= $form->textarea('challenges', 'Challenges (optional)', $entry['challenges'] ?? '', '', 4) ?>
         <?= $form->textarea('plans', 'Plans for next week (optional)', $entry['plans'] ?? '', '', 4) ?>
-        <div class="actions"><button name="action" value="submit">Submit to supervisor</button><button name="action" value="draft" class="button-quiet">Save draft</button></div>
+        <div class="actions"><button name="action" value="submit">Submit to supervisor</button><?php if (($entry['status'] ?? '') !== 'submitted'): ?><button name="action" value="draft" class="button-quiet"><?= ($entry['status'] ?? '') === 'returned' ? 'Save without submitting' : 'Save draft' ?></button><?php endif ?></div>
     </form>
     </div>
 <?php endif ?>

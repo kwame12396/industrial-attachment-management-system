@@ -10,7 +10,7 @@ Built with PHP, MySQL and plain JavaScript. There is no framework and nothing to
 
 | Role | What they can do |
 |---|---|
-| **Coordinator** | Approves organisations and supervisors, matches and places students, assigns university supervisors, reviews final reports, sends reminders, sees company ratings and the activity log, downloads results |
+| **Coordinator** | Approves or turns down organisations and supervisors, matches, places and moves students, assigns university supervisors, reviews final reports, sends reminders, sees company ratings and the activity log, downloads results |
 | **Student** | Writes a logbook each week, uploads the final report, rates the organisation, gets notifications |
 | **Industrial supervisor** | Verifies or returns logbooks and writes one performance report for each student at their organisation |
 | **University supervisor** | Records marks for two visits and reviews final reports for the students assigned to them |
@@ -18,10 +18,10 @@ Built with PHP, MySQL and plain JavaScript. There is no framework and nothing to
 ## Main features
 
 - **Matching.** Each student and organisation pair is scored out of 100: location 30, field 40, skills 30. The system then picks the set of placements with the best total score. Nobody is notified until the coordinator confirms.
-- **Logbooks.** Each week is a draft, submitted, returned or verified. Weeks that are late are marked for the student and the coordinator. A verified week cannot be changed.
+- **Logbooks.** Each week is a draft, submitted, returned or verified. Weeks that are late are marked for the student and the coordinator. A verified week cannot be changed, and a reviewer can only approve the version they have read.
 - **Assessments.** An industrial report out of 40 and two university visits out of 50 each.
 - **Private records.** Supervisors can only open their own students. Uploaded reports are kept outside the public folder.
-- **Account safety.** Hashed passwords, login lockout, emailed reset links that work once, and approval for every supervisor account.
+- **Account safety.** Hashed passwords, login lockout, emailed reset links that work once, email confirmation for students, and approval for every supervisor account.
 
 ![The coordinator's overview, listing what needs attention](docs/images/coordinator.png)
 
@@ -94,4 +94,5 @@ tests/             unit tests and whole-request tests
 
 - Emails are sent during the request, so a slow mail server slows the page.
 - There is no two-step sign-in.
+- Student numbers are not checked against a university list. The coordinator can remove an account that used someone else's number.
 - Finished attachments stay in the same list. There is no separate archive for each year yet.

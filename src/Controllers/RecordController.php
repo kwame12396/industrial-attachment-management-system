@@ -38,7 +38,7 @@ final class RecordController extends Controller
         if (!$v->ok()) {
             throw new UserError($v->errors['comment']);
         }
-        $this->app->logbooks->review($logbook, $this->user(), $verify, $comment);
+        $this->app->logbooks->review($logbook, $request->text('version'), $this->user(), $verify, $comment);
         $this->app->log($verify ? 'logbook_verified' : 'logbook_returned', "Student {$studentId}, week {$logbook['week_number']}", $request->ip);
 
         return $this->done("/students/{$studentId}", $verify ? "Week {$logbook['week_number']} verified." : "Week {$logbook['week_number']} returned to the student.");
@@ -91,11 +91,11 @@ final class RecordController extends Controller
             throw new UserError($v->errors['feedback']);
         }
         $changed = $this->app->db->run(
-            "UPDATE final_reports SET status = ?, feedback = ? WHERE id = ? AND status = 'submitted'",
-            [$accept ? 'reviewed' : 'returned', $feedback, $id],
+            "UPDATE final_reports SET status = ?, feedback = ? WHERE id = ? AND status = 'submitted' AND SHA2(stored_name, 256) = ?",
+            [$accept ? 'reviewed' : 'returned', $feedback, $id, $request->text('version')],
         );
         if ($changed === 0) {
-            throw new UserError('That report is not waiting for review.');
+            throw new UserError('The student has sent a new version, or someone else has reviewed this one. Open the report again, then review it.');
         }
         $studentId = (int) $report['student_id'];
         $this->app->notifier->notify(

@@ -56,6 +56,21 @@ final class AuthController extends Controller
         return $this->done('/', 'If that email has an account, a reset link is on its way. It works for one hour.');
     }
 
+    public function confirm(Request $request): Response
+    {
+        return $this->app->render('auth/confirm', 'Confirm your email address', ['token' => $request->queryText('token')]);
+    }
+
+    /** A button rather than the link itself, because some mail programs open every link to check it. */
+    public function saveConfirm(Request $request): Response
+    {
+        if (!$this->app->auth->confirmEmail($request->text('token'))) {
+            throw new UserError('That link has expired or was already used. Try signing in. If your email still needs confirming, we will send a new link.');
+        }
+
+        return $this->done('/', 'Email address confirmed. You can sign in now.');
+    }
+
     public function reset(Request $request): Response
     {
         return $this->resetPage($request->queryText('token'), []);

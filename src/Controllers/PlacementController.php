@@ -17,8 +17,9 @@ final class PlacementController extends Controller
 
         return $this->app->render('coordinator/placements', 'Placements', [
             'placements' => $db->all(
-                'SELECT a.*, s.student_number, u.full_name, o.name AS organization, o.location, s.preferred_location, s.preferred_field
+                'SELECT a.*, s.student_number, u.full_name, o.name AS organization, o.location, s.preferred_location, s.preferred_field, vu.full_name AS supervisor
                  FROM allocations a JOIN students s ON s.id = a.student_id JOIN users u ON u.id = s.user_id JOIN organizations o ON o.id = a.organization_id
+                 LEFT JOIN university_supervisors v ON v.id = a.university_supervisor_id LEFT JOIN users vu ON vu.id = v.user_id
                  ORDER BY a.status, u.full_name',
             ),
             'unplaced' => array_column($db->all(
@@ -80,6 +81,22 @@ final class PlacementController extends Controller
         return $this->done('/placements', 'Placement marked as complete.');
     }
 
+    public function reopen(Request $request, int $id): Response
+    {
+        $this->app->placements->reopen($id);
+        $this->app->log('placement_reopened', "Placement {$id}", $request->ip);
+
+        return $this->done('/placements', 'Placement reopened.');
+    }
+
+    public function move(Request $request, int $id): Response
+    {
+        $this->app->placements->move($id, $request->int('organization_id'));
+        $this->app->log('placement_moved', "Placement {$id}", $request->ip);
+
+        return $this->done('/placements', 'Student moved. They and the new organisation have been notified.');
+    }
+
     public function remove(Request $request, int $id): Response
     {
         $this->app->placements->remove($id);
@@ -93,7 +110,7 @@ final class PlacementController extends Controller
         $this->app->placements->assignSupervisor($id, $request->int('supervisor_id'));
         $this->app->log('supervisor_assigned', "Placement {$id}", $request->ip);
 
-        return $this->done('/placements', 'University supervisor assigned.');
+        return $this->done('/placements', $request->int('supervisor_id') === 0 ? 'University supervisor removed from this placement.' : 'University supervisor assigned.');
     }
 
     private static function count(int $number, string $noun): string

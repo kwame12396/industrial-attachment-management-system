@@ -13,6 +13,8 @@ use App\Services\Logbooks;
 
 final class AccountController extends Controller
 {
+    private const ON_OVERVIEW = 100;
+
     public function dashboard(Request $request): Response
     {
         return match ($this->user()->role) {
@@ -98,9 +100,9 @@ final class AccountController extends Controller
     {
         $db = $this->app->db;
         $placed = $db->all(
-            "SELECT s.id, u.full_name, o.name AS organization, a.start_date, a.weeks
+            "SELECT s.id, u.full_name, o.name AS organization, a.start_date, a.weeks, a.status
              FROM allocations a JOIN students s ON s.id = a.student_id JOIN users u ON u.id = s.user_id JOIN organizations o ON o.id = a.organization_id
-             WHERE a.status = 'confirmed' ORDER BY u.full_name LIMIT 200",
+             WHERE a.status = 'confirmed' ORDER BY u.full_name",
         );
         // One query for every logbook, rather than one per student.
         $statuses = [];
@@ -114,13 +116,14 @@ final class AccountController extends Controller
         usort($placed, static fn (array $a, array $b): int => $b['overdue'] <=> $a['overdue']);
 
         return $this->app->render('coordinator/dashboard', 'Overview', [
-            'placed' => $placed,
+            'placed' => array_slice($placed, 0, self::ON_OVERVIEW),
+            'placedTotal' => count($placed),
             'tasks' => [
                 ['count' => $db->int("SELECT COUNT(*) FROM organizations WHERE status = 'pending'"), 'label' => 'organisations to approve', 'link' => '/organizations'],
                 ['count' => $db->int("SELECT COUNT(*) FROM users u JOIN industrial_supervisors i ON i.user_id = u.id JOIN organizations o ON o.id = i.organization_id WHERE u.status = 'pending' AND o.status = 'approved'"), 'label' => 'supervisors to approve', 'link' => '/supervisors'],
                 ['count' => $db->int("SELECT COUNT(*) FROM students s JOIN users u ON u.id = s.user_id LEFT JOIN allocations a ON a.student_id = s.id WHERE a.id IS NULL AND u.status = 'active'"), 'label' => 'students without a placement', 'link' => '/placements'],
                 ['count' => $db->int("SELECT COUNT(*) FROM allocations WHERE status = 'pending'"), 'label' => 'proposed placements to confirm', 'link' => '/placements'],
-                ['count' => $db->int("SELECT COUNT(*) FROM allocations WHERE status = 'confirmed' AND university_supervisor_id IS NULL"), 'label' => 'placements without a university supervisor', 'link' => '/placements'],
+                ['count' => $db->int("SELECT COUNT(*) FROM allocations a LEFT JOIN university_supervisors v ON v.id = a.university_supervisor_id LEFT JOIN users u ON u.id = v.user_id WHERE a.status = 'confirmed' AND (u.id IS NULL OR u.status <> 'active')"), 'label' => 'placements without a university supervisor', 'link' => '/placements'],
                 ['count' => $db->int("SELECT COUNT(*) FROM final_reports WHERE status = 'submitted'"), 'label' => 'final reports to review', 'link' => '/students?show=reports'],
             ],
         ]);

@@ -9,8 +9,8 @@
             <td><?= e($o['placed']) ?> of <?= e($o['capacity']) ?></td>
             <td><?= $form->open("/organizations/{$o['id']}", false, 'row-form') ?>
                 <label class="hidden-text" for="cap-<?= e($o['id']) ?>">Places at <?= e($o['name']) ?></label><input id="cap-<?= e($o['id']) ?>" type="number" name="capacity" min="0" max="200" value="<?= e($o['capacity']) ?>">
-                <label class="hidden-text" for="st-<?= e($o['id']) ?>">Status of <?= e($o['name']) ?></label><select id="st-<?= e($o['id']) ?>" name="status"><?php foreach (['pending' => 'Pending', 'approved' => 'Approved', 'suspended' => 'Suspended'] as $value => $label): ?><option value="<?= e($value) ?>"<?= $value === $o['status'] ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach ?></select>
-                <button class="button-quiet">Save</button></form></td>
+                <label class="hidden-text" for="st-<?= e($o['id']) ?>">Status of <?= e($o['name']) ?></label><select id="st-<?= e($o['id']) ?>" name="status"><?php foreach (['pending' => 'Pending', 'approved' => 'Approved', 'suspended' => 'Suspended'] as $value => $label): if ($value === 'pending' && $o['status'] !== 'pending') { continue; } ?><option value="<?= e($value) ?>"<?= $value === $o['status'] ? ' selected' : '' ?>><?= e($label) ?></option><?php endforeach ?></select>
+                <button class="button-quiet">Save</button></form><?php if ($o['status'] === 'pending'): ?><?= $form->button("/organizations/{$o['id']}/remove", 'Turn down', 'button button-danger', "Turn down {$o['name']}? Its registration and supervisor account will be deleted.") ?><?php endif ?></td>
         </tr>
     <?php endforeach ?></tbody>
 </table></div>

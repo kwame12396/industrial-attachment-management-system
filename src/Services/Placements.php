@@ -128,8 +128,48 @@ final class Placements
             if ($allocation['status'] !== 'confirmed') {
                 throw new UserError('Only a confirmed placement can be marked complete.');
             }
+            $waiting = $this->db->int("SELECT COUNT(*) FROM logbooks WHERE student_id = ? AND status = 'submitted'", [$allocation['student_id']]);
+            if ($waiting > 0) {
+                throw new UserError("This student has logbooks waiting for review ({$waiting}). Review them on the student's record first.");
+            }
             $this->db->update('allocations', $id, ['status' => 'completed']);
             $this->notifier->notify($this->studentUserId((int) $allocation['student_id']), 'Placement complete', 'Your coordinator has marked your attachment as complete.', '/dashboard');
+        });
+    }
+
+    /** For a placement that was marked complete too early. */
+    public function reopen(int $id): void
+    {
+        $this->db->transaction(function () use ($id): void {
+            $allocation = $this->lock($id);
+            if ($allocation['status'] !== 'completed') {
+                throw new UserError('Only a completed placement can be reopened.');
+            }
+            $this->lockWithSpace((int) $allocation['organization_id']);
+            $this->db->update('allocations', $id, ['status' => 'confirmed']);
+            $this->notifier->notify($this->studentUserId((int) $allocation['student_id']), 'Placement reopened', 'Your coordinator has reopened your placement. You can write logbooks again.', '/dashboard');
+        });
+    }
+
+    /** Moves a student part of the way through. Dates, logbooks, visits and the final report stay with the student. */
+    public function move(int $id, int $organizationId): void
+    {
+        $this->db->transaction(function () use ($id, $organizationId): void {
+            $allocation = $this->lock($id);
+            $studentId = (int) $allocation['student_id'];
+            if ($allocation['status'] !== 'confirmed') {
+                throw new UserError('Only a confirmed placement can be moved.');
+            }
+            if ((int) $allocation['organization_id'] === $organizationId) {
+                throw new UserError('The student is already at that organisation.');
+            }
+            if ($this->db->int('SELECT COUNT(*) FROM industrial_reports WHERE student_id = ?', [$studentId]) > 0) {
+                throw new UserError('The organisation has already written its performance report, so this student cannot be moved. Mark the placement complete instead.');
+            }
+            $student = $this->db->one('SELECT * FROM students WHERE id = ?', [$studentId]) ?? throw HttpException::notFound();
+            $organization = $this->lockWithSpace($organizationId);
+            $this->db->update('allocations', $id, ['organization_id' => $organizationId, 'match_score' => Matching::score($student, $organization)]);
+            $this->announce($studentId, $organizationId);
         });
     }
 
@@ -138,8 +178,8 @@ final class Placements
         $this->db->transaction(function () use ($id): void {
             $allocation = $this->lock($id);
             $studentId = (int) $allocation['student_id'];
-            if ($allocation['status'] === 'completed' || $this->db->int('SELECT COUNT(*) FROM logbooks WHERE student_id = ?', [$studentId]) > 0) {
-                throw new UserError('This placement already has work recorded against it, so it cannot be removed.');
+            if ($allocation['status'] === 'completed' || $this->hasWork($studentId)) {
+                throw new UserError('This placement already has work recorded against it, so it cannot be removed. You can move the student to another organisation instead.');
             }
             $this->db->run('DELETE FROM allocations WHERE id = ?', [$id]);
             if ($allocation['status'] === 'confirmed') {
@@ -148,8 +188,26 @@ final class Placements
         });
     }
 
+    private function hasWork(int $studentId): bool
+    {
+        foreach (['logbooks', 'final_reports', 'industrial_reports', 'university_assessments'] as $table) {
+            if ($this->db->int("SELECT COUNT(*) FROM {$table} WHERE student_id = ?", [$studentId]) > 0) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param int $supervisorId 0 takes the current supervisor off the placement */
     public function assignSupervisor(int $id, int $supervisorId): void
     {
+        if ($supervisorId === 0) {
+            $this->lock($id);
+            $this->db->update('allocations', $id, ['university_supervisor_id' => null]);
+
+            return;
+        }
         $this->db->transaction(function () use ($id, $supervisorId): void {
             $allocation = $this->lock($id);
             $supervisor = $this->db->one("SELECT v.id, v.user_id FROM university_supervisors v JOIN users u ON u.id = v.user_id WHERE v.id = ? AND u.status = 'active'", [$supervisorId]);
@@ -176,9 +234,12 @@ final class Placements
      */
     private function lockWithSpace(int $organizationId): array
     {
-        $organization = $this->db->one("SELECT * FROM organizations WHERE id = ? AND status = 'approved' FOR UPDATE", [$organizationId]);
+        $organization = $this->db->one('SELECT * FROM organizations WHERE id = ? FOR UPDATE', [$organizationId]);
         if ($organization === null) {
             throw new UserError('Choose an approved organisation.');
+        }
+        if ($organization['status'] !== 'approved') {
+            throw new UserError("{$organization['name']} is not approved.");
         }
         $taken = $this->db->int("SELECT COUNT(*) FROM allocations WHERE organization_id = ? AND status = 'confirmed'", [$organizationId]);
         if ($taken >= (int) $organization['capacity']) {

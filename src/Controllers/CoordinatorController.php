@@ -84,6 +84,13 @@ final class CoordinatorController extends Controller
             if ($capacity < $placed) {
                 throw new UserError("{$organization['name']} already has {$placed} students, so its places cannot go below that.");
             }
+            if ($status === 'pending' && $organization['status'] !== 'pending') {
+                throw new UserError("{$organization['name']} has already been reviewed. Suspend it instead.");
+            }
+            if ($status !== 'approved') {
+                // Proposals nobody has been told about yet. Confirming them would fail.
+                $db->run("DELETE FROM allocations WHERE organization_id = ? AND status = 'pending'", [$id]);
+            }
             $db->update('organizations', $id, ['status' => $status, 'capacity' => $capacity]);
             if ($organization['status'] === 'pending' && $status === 'approved') {
                 // Approving a new organisation also approves the supervisor who registered it.
@@ -99,6 +106,45 @@ final class CoordinatorController extends Controller
         return $this->done('/organizations', "{$name} updated.");
     }
 
+    /** Turns down a registration. Only for organisations that were never approved. */
+    public function removeOrganization(Request $request, int $id): Response
+    {
+        $db = $this->app->db;
+        $name = $db->transaction(function () use ($db, $id): string {
+            $organization = $db->one('SELECT name, status FROM organizations WHERE id = ? FOR UPDATE', [$id]) ?? throw HttpException::notFound();
+            if ($organization['status'] !== 'pending') {
+                throw new UserError('Only an organisation waiting for approval can be removed. Suspend it instead.');
+            }
+            $db->run('DELETE u FROM users u JOIN industrial_supervisors i ON i.user_id = u.id WHERE i.organization_id = ?', [$id]);
+            $db->run('DELETE FROM organizations WHERE id = ?', [$id]);
+
+            return (string) $organization['name'];
+        });
+        $this->app->log('organization_removed', $name, $request->ip);
+
+        return $this->done('/organizations', "{$name} and its supervisor's account have been removed.");
+    }
+
+    /** Turns down a registration, or frees a student number that someone else registered. */
+    public function removeUser(Request $request, int $id): Response
+    {
+        $db = $this->app->db;
+        $user = $db->transaction(function () use ($db, $id): array {
+            $user = $db->one('SELECT id, email, full_name, role, status FROM users WHERE id = ? FOR UPDATE', [$id]) ?? throw HttpException::notFound();
+            $placed = $db->one("SELECT a.id FROM allocations a JOIN students s ON s.id = a.student_id WHERE s.user_id = ? AND a.status <> 'pending'", [$id]) !== null;
+            $removable = $user['role'] === Role::STUDENT ? !$placed : ($user['role'] === Role::INDUSTRIAL && $user['status'] === 'pending');
+            if (!$removable) {
+                throw new UserError('That account has records linked to it. Lock it instead.');
+            }
+            $db->run('DELETE FROM users WHERE id = ?', [$id]);
+
+            return $user;
+        });
+        $this->app->log('account_removed', (string) $user['email'], $request->ip);
+
+        return $this->done($user['role'] === Role::STUDENT ? '/students' : '/supervisors', "{$user['full_name']}'s account has been removed.");
+    }
+
     public function supervisors(Request $request): Response
     {
         return $this->supervisorPage([], []);
@@ -107,7 +153,7 @@ final class CoordinatorController extends Controller
     public function addSupervisor(Request $request): Response
     {
         $v = new Validator($request);
-        $name = $v->text('full_name', 'their full name', 120);
+        $name = $v->personName('full_name', 'their full name');
         $email = $v->email();
         $number = strtoupper($v->text('employee_number', 'their employee number', 30));
         $department = $v->text('department', 'their department', 100);

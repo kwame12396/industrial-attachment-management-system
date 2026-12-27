@@ -11,13 +11,14 @@ final class WeekPlan
 {
     /**
      * @param array<int, string> $statusByWeek week number => logbook status
+     * @param bool $closed the placement is complete, so nothing more can be written
      * @return list<array{number: int, start: string, end: string, state: string, label: string}>
      */
-    public static function build(string $startDate, int $weeks, array $statusByWeek, string $today): array
+    public static function build(string $startDate, int $weeks, array $statusByWeek, string $today, bool $closed = false): array
     {
         $labels = [
             'upcoming' => 'Not started', 'open' => 'This week', 'overdue' => 'Overdue', 'draft' => 'Draft',
-            'submitted' => 'Awaiting review', 'returned' => 'Returned', 'reviewed' => 'Verified',
+            'submitted' => 'Awaiting review', 'returned' => 'Returned', 'reviewed' => 'Verified', 'closed' => 'Not submitted',
         ];
         $first = new DateTimeImmutable($startDate);
         $plan = [];
@@ -29,6 +30,7 @@ final class WeekPlan
             $due = $first->modify('+' . (($number - 1) * 7 + 6) . ' days')->format('Y-m-d');
             $state = match (true) {
                 $status !== null && $status !== 'draft' => $status,
+                $closed => 'closed',
                 $today < $start => 'upcoming',
                 $today > $due => 'overdue',
                 $status === 'draft' => 'draft',

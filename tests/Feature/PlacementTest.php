@@ -85,6 +85,94 @@ final class PlacementTest extends AppTestCase
         self::assertSame(1, $this->db->int('SELECT COUNT(*) FROM allocations'));
     }
 
+    public function testAnyKindOfWorkBlocksRemoval(): void
+    {
+        $student = $this->student()['id'];
+        $organization = $this->organization();
+        $id = $this->placement($student, $organization);
+        $work = [
+            'final_reports' => ['stored_name' => 'a.pdf', 'original_name' => 'a.pdf'],
+            'industrial_reports' => ['supervisor_id' => $this->industrialSupervisor($organization)['id'], 'attendance' => 5, 'technical' => 5, 'communication' => 5, 'teamwork' => 5, 'strengths' => 'x', 'improvements' => 'x'],
+            'university_assessments' => ['supervisor_id' => $this->universitySupervisor()['id'], 'visit_number' => 1, 'visit_date' => '2027-01-05', 'presentation' => 5, 'project_knowledge' => 5, 'attitude' => 5, 'comments' => 'x'],
+        ];
+        foreach ($work as $table => $row) {
+            $this->db->insert($table, ['student_id' => $student] + $row);
+            $this->post("/placements/{$id}/remove");
+            self::assertSame(1, $this->db->int('SELECT COUNT(*) FROM allocations'), $table);
+            $this->db->run("DELETE FROM {$table}");
+        }
+        $this->post("/placements/{$id}/remove");
+        self::assertSame(0, $this->db->int('SELECT COUNT(*) FROM allocations'));
+    }
+
+    public function testMovingAStudentKeepsTheirWork(): void
+    {
+        $student = $this->student();
+        [$old, $new, $full] = [$this->organization(), $this->organization(), $this->organization(0)];
+        [$before, $after] = [$this->industrialSupervisor($old)['user_id'], $this->industrialSupervisor($new)['user_id']];
+        $id = $this->placement($student['id'], $old);
+        $this->logbook($student['id'], 1, 'submitted');
+        $coordinator = $this->session;
+
+        $this->post("/placements/{$id}/move", ['organization_id' => (string) $full]);
+        self::assertStringContainsString('no places left', $this->flash());
+        $this->post("/placements/{$id}/move", ['organization_id' => (string) $new]);
+        foreach ([[$before, 404], [$after, 200]] as [$userId, $status]) {
+            $this->signIn($userId);
+            self::assertSame($status, $this->get("/students/{$student['id']}")->status);
+        }
+        self::assertSame(1, $this->db->int('SELECT COUNT(*) FROM logbooks'));
+
+        // Once the performance report is written, the new organisation could not write its own.
+        $this->db->insert('industrial_reports', ['student_id' => $student['id'], 'supervisor_id' => $this->db->int('SELECT id FROM industrial_supervisors WHERE user_id = ?', [$after]), 'attendance' => 5, 'technical' => 5, 'communication' => 5, 'teamwork' => 5, 'strengths' => 'x', 'improvements' => 'x']);
+        $this->session = $coordinator;
+        $this->post("/placements/{$id}/move", ['organization_id' => (string) $old]);
+        self::assertSame($new, $this->db->int('SELECT organization_id FROM allocations'));
+    }
+
+    public function testCompletionWaitsForReviewsAndCanBeUndone(): void
+    {
+        $student = $this->student();
+        $id = $this->placement($student['id'], $this->organization());
+        $this->logbook($student['id'], 1, 'submitted');
+        $this->post("/placements/{$id}/complete");
+        self::assertStringContainsString('waiting for review', $this->flash());
+
+        $this->db->run("UPDATE logbooks SET status = 'reviewed'");
+        $this->post("/placements/{$id}/complete");
+        $coordinator = $this->session;
+        $this->signIn($student['user_id']);
+        $this->post('/logbook/2', ['activities' => 'Late', 'action' => 'submit']);
+        self::assertStringContainsString('logbooks are closed', $this->flash());
+        self::assertStringContainsString('Not submitted', $this->get('/dashboard')->body);
+
+        $this->session = $coordinator;
+        $this->post("/placements/{$id}/reopen");
+        self::assertSame('confirmed', $this->db->one('SELECT status FROM allocations')['status'] ?? null);
+    }
+
+    public function testSuspendingDropsProposalsButKeepsStudents(): void
+    {
+        $organization = $this->organization();
+        $this->placement($this->student()['id'], $organization);
+        $this->placement($this->student()['id'], $organization, 'pending');
+        $this->post("/organizations/{$organization}", ['status' => 'suspended', 'capacity' => '2']);
+
+        self::assertSame(['confirmed'], array_column($this->db->all('SELECT status FROM allocations'), 'status'));
+    }
+
+    public function testLockedUniversitySupervisorIsShownCountedAndReplaceable(): void
+    {
+        $supervisor = $this->universitySupervisor();
+        $id = $this->placement($this->student()['id'], $this->organization(), 'confirmed', $supervisor['id']);
+        $this->db->update('users', $supervisor['user_id'], ['status' => 'locked']);
+
+        self::assertStringContainsString('(account locked)', $this->get('/placements')->body);
+        self::assertStringContainsString('<b>1</b>placements without a university supervisor', $this->get('/dashboard')->body);
+        $this->post("/placements/{$id}/supervisor", ['supervisor_id' => '']);
+        self::assertNull($this->db->one('SELECT university_supervisor_id FROM allocations')['university_supervisor_id'] ?? null);
+    }
+
     public function testCapacityCannotDropBelowStudentsAlreadyPlaced(): void
     {
         $organization = $this->organization(2);

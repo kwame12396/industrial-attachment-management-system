@@ -5,7 +5,7 @@
     <thead><tr><th>Name</th><th>Organisation</th><th>Account</th><th></th></tr></thead>
     <tbody><?php foreach ($industrial as $s): ?>
         <tr><td><?= e($s['full_name']) ?><br><span class="muted"><?= e($s['email']) ?></span></td><td><?= e($s['organization']) ?><br><span class="muted"><?= e($s['position']) ?></span></td><td><span class="state state-<?= e($s['status']) ?>"><?= e(ucfirst($s['status'])) ?></span></td>
-            <td><?php if ($s['status'] === 'pending' && $s['organization_status'] !== 'approved'): ?><a href="<?= e(url('/organizations')) ?>">Approve the organisation first</a><?php else: ?><?= $this->partial('_status_button', ['form' => $form, 'id' => $s['id'], 'status' => $s['status'] === 'active' ? 'locked' : 'active', 'label' => ['pending' => 'Approve', 'active' => 'Lock', 'locked' => 'Unlock'][$s['status']], 'class' => $s['status'] === 'active' ? 'button-danger' : 'button']) ?><?php endif ?></td></tr>
+            <td><?php if ($s['status'] === 'pending' && $s['organization_status'] !== 'approved'): ?><a href="<?= e(url('/organizations')) ?>">Approve the organisation first</a><?php else: ?><?= $this->partial('_status_button', ['form' => $form, 'id' => $s['id'], 'status' => $s['status'] === 'active' ? 'locked' : 'active', 'label' => ['pending' => 'Approve', 'active' => 'Lock', 'locked' => 'Unlock'][$s['status']], 'class' => $s['status'] === 'active' ? 'button-danger' : 'button']) ?><?php if ($s['status'] === 'pending'): ?> <?= $form->button("/users/{$s['id']}/remove", 'Turn down', 'button button-danger', "Turn down {$s['full_name']}? Their registration will be deleted.") ?><?php endif ?><?php endif ?></td></tr>
     <?php endforeach ?></tbody>
 </table></div>
 <?php endif ?>

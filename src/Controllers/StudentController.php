@@ -84,6 +84,10 @@ final class StudentController extends Controller
             $this->app->uploads->delete($previous);
         }
         $this->app->notifier->notifyRole(Role::COORDINATOR, 'Final report submitted', "{$user->name} submitted their final report.", "/students/{$user->profileId}");
+        $supervisor = $this->app->db->one("SELECT u.id FROM allocations a JOIN university_supervisors v ON v.id = a.university_supervisor_id JOIN users u ON u.id = v.user_id WHERE a.student_id = ? AND u.status = 'active'", [$user->profileId]);
+        if ($supervisor !== null) {
+            $this->app->notifier->notify((int) $supervisor['id'], 'Final report submitted', "{$user->name} submitted their final report.", "/students/{$user->profileId}");
+        }
         $this->app->log('final_report_submitted', $stored['original_name'], $request->ip);
 
         return $this->done('/final-report', 'Final report submitted.');

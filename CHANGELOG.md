@@ -26,6 +26,9 @@ Rewritten from the start. Version 1 is still available under the `v1.0.0` tag. T
 ### Added
 
 - Logbook drafts, returns and late weeks
+- Email confirmation for students
+- Moving a student to another organisation, and reopening a completed placement
+- Turning down a registration
 - Review of final reports
 - Results download, activity log pages and company ratings
 - Phone layout and keyboard support

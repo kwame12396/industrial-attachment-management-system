@@ -31,6 +31,13 @@ final class WeekPlanTest extends TestCase
         self::assertSame($expected, WeekPlan::build('2027-01-04', 8, $statuses, $today)[0]['state']);
     }
 
+    public function testMissingWeeksCloseWithThePlacement(): void
+    {
+        $states = array_column(WeekPlan::build('2027-01-04', 4, [1 => 'reviewed', 2 => 'draft', 3 => 'returned'], '2027-01-20', true), 'state');
+
+        self::assertSame(['reviewed', 'closed', 'returned', 'closed'], $states);
+    }
+
     public function testWeeksRunMondayToFriday(): void
     {
         $plan = WeekPlan::build('2027-01-04', 2, [], '2027-01-04');

@@ -11,12 +11,14 @@ use App\Core\Mailer;
 use App\Core\PasswordPolicy;
 use App\Core\Session;
 use App\Core\UserError;
+use App\Domain\Role;
 use App\Domain\User;
 
 final class Auth
 {
     private const RESET_MINUTES = 60;
     private const INVITE_MINUTES = 60 * 24 * 3;
+    private const EMAIL_GAP_MINUTES = 5;
 
     private bool $resolved = false;
     private ?User $user = null;
@@ -29,7 +31,7 @@ final class Auth
     ) {
     }
 
-    /** Re-read on every request, so locking an account or changing a password takes effect at once. */
+    /** Re-read on every request, so locking an account, suspending an organisation or changing a password takes effect at once. */
     public function user(): ?User
     {
         if ($this->resolved) {
@@ -46,8 +48,9 @@ final class Auth
              FROM users u
              LEFT JOIN students s ON s.user_id = u.id
              LEFT JOIN industrial_supervisors i ON i.user_id = u.id
+             LEFT JOIN organizations o ON o.id = i.organization_id
              LEFT JOIN university_supervisors v ON v.user_id = u.id
-             WHERE u.id = ? AND u.status = 'active'",
+             WHERE u.id = ? AND u.status = 'active' AND (o.id IS NULL OR o.status = 'approved')",
             [$id],
         );
         if ($row === null || $row['session_version'] !== $this->session->get('session_version')) {
@@ -70,17 +73,25 @@ final class Auth
     {
         $email = mb_strtolower($email);
         $throttle = new LoginThrottle($this->db);
-        if ($throttle->blocked($email, $ip)) {
+        if (!$throttle->allow($email, $ip)) {
             throw new UserError('Too many attempts. Wait ' . LoginThrottle::MINUTES . ' minutes, or reset your password.');
         }
 
-        $row = $this->db->one('SELECT id, password_hash, status, session_version FROM users WHERE email = ?', [$email]);
+        $row = $this->db->one(
+            'SELECT u.id, u.role, u.password_hash, u.status, u.session_version, o.status AS organization_status FROM users u
+             LEFT JOIN industrial_supervisors i ON i.user_id = u.id LEFT JOIN organizations o ON o.id = i.organization_id WHERE u.email = ?',
+            [$email],
+        );
         // Unknown emails still cost one hash check, so response time does not reveal who has an account.
         $hash = $row === null ? '$2y$12$2Z//sxCcnYLwOR7GN0Uh7OsSaHlqha/XES.IeVaCYy9Hn4tVqHHlm' : (string) $row['password_hash'];
         $valid = password_verify($password, $hash);
         if ($row === null || !$valid) {
-            $throttle->record($email, $ip);
             throw new UserError('That email and password do not match an account.');
+        }
+        $throttle->clear($email, $ip);
+        if ($row['status'] === 'pending' && $row['role'] === Role::STUDENT) {
+            $this->sendConfirmation((int) $row['id']);
+            throw new UserError('Confirm your email address first. Open the link we have emailed you.');
         }
         if ($row['status'] === 'pending') {
             throw new UserError('Your account is waiting for the coordinator to approve it.');
@@ -89,7 +100,10 @@ final class Auth
             throw new UserError('This account is locked. Contact the attachment coordinator.');
         }
 
-        $throttle->clear($email, $ip);
+        if ($row['organization_status'] !== null && $row['organization_status'] !== 'approved') {
+            throw new UserError('Your organisation is suspended. Contact the attachment coordinator.');
+        }
+
         $id = (int) $row['id'];
         if (password_needs_rehash($hash, PASSWORD_BCRYPT, ['cost' => $this->config->get('APP_ENV') === 'testing' ? 4 : 12])) {
             $this->db->update('users', $id, ['password_hash' => PasswordPolicy::hash($password)]);
@@ -109,13 +123,8 @@ final class Auth
     /** Says nothing about whether the account exists. */
     public function requestReset(string $email): void
     {
-        $row = $this->db->one("SELECT id, email, full_name, reset_expires_at FROM users WHERE email = ? AND status = 'active'", [mb_strtolower($email)]);
-        if ($row === null) {
-            return;
-        }
-        // One email every few minutes is enough. It stops the form being used to flood an inbox.
-        $expires = is_string($row['reset_expires_at']) ? (int) strtotime($row['reset_expires_at']) : 0;
-        if ($expires > time() + (self::RESET_MINUTES - 5) * 60) {
+        $row = $this->db->one("SELECT id, email, full_name FROM users WHERE email = ? AND status = 'active'", [mb_strtolower($email)]);
+        if ($row === null || !$this->claimEmail((int) $row['id'])) {
             return;
         }
         $link = $this->issueLink((int) $row['id'], self::RESET_MINUTES);
@@ -136,7 +145,39 @@ final class Auth
         );
     }
 
-    public function issueLink(int $userId, int $minutes): string
+    /** Students prove they own their email address before the account can be used or matched. */
+    public function sendConfirmation(int $userId): void
+    {
+        $row = $this->db->one("SELECT email, full_name FROM users WHERE id = ? AND status = 'pending'", [$userId]);
+        if ($row === null || !$this->claimEmail($userId)) {
+            return;
+        }
+        $link = $this->issueLink($userId, self::INVITE_MINUTES, '/confirm-email');
+        $this->mailer->send(
+            (string) $row['email'],
+            'Confirm your email address',
+            "Hello {$row['full_name']}\n\nOpen this link within three days to finish creating your attachment system account:\n{$link}\n\nIf you did not register, ignore this email.",
+        );
+    }
+
+    public function confirmEmail(string $token): bool
+    {
+        return $this->db->run(
+            "UPDATE users SET status = 'active', reset_token_hash = NULL, reset_expires_at = NULL WHERE reset_token_hash = ? AND reset_expires_at > ? AND status = 'pending'",
+            [hash('sha256', $token), date('Y-m-d H:i:s')],
+        ) === 1;
+    }
+
+    /** One email every few minutes for each account, so the forms cannot be used to flood an inbox. */
+    private function claimEmail(int $userId): bool
+    {
+        return $this->db->run(
+            'UPDATE users SET link_sent_at = ? WHERE id = ? AND (link_sent_at IS NULL OR link_sent_at <= ?)',
+            [date('Y-m-d H:i:s'), $userId, date('Y-m-d H:i:s', time() - self::EMAIL_GAP_MINUTES * 60)],
+        ) === 1;
+    }
+
+    public function issueLink(int $userId, int $minutes, string $path = '/reset-password'): string
     {
         $token = bin2hex(random_bytes(32));
         // Only the hash is stored, so a leaked database cannot be used to reset passwords.
@@ -145,7 +186,7 @@ final class Auth
             'reset_expires_at' => date('Y-m-d H:i:s', time() + $minutes * 60),
         ]);
 
-        return rtrim($this->config->require('APP_URL'), '/') . '/reset-password?token=' . $token;
+        return rtrim($this->config->require('APP_URL'), '/') . $path . '?token=' . $token;
     }
 
     public function userForToken(string $token): ?int
@@ -165,6 +206,8 @@ final class Auth
             'UPDATE users SET password_hash = ?, session_version = session_version + 1, reset_token_hash = NULL, reset_expires_at = NULL WHERE id = ?',
             [PasswordPolicy::hash($password), $userId],
         );
+        $row = $this->db->one('SELECT email FROM users WHERE id = ?', [$userId]);
+        (new LoginThrottle($this->db))->clearAccount((string) ($row['email'] ?? ''));
     }
 
     public function changePassword(User $user, string $current, string $new): void

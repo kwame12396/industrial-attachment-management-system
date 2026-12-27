@@ -30,6 +30,8 @@ final class Routes
         $r->add('POST', '/logout', [AuthController::class, 'logout'], $any);
         $r->add('GET', '/forgot-password', [AuthController::class, 'forgot'], null);
         $r->add('POST', '/forgot-password', [AuthController::class, 'sendReset'], null);
+        $r->add('GET', '/confirm-email', [AuthController::class, 'confirm'], null);
+        $r->add('POST', '/confirm-email', [AuthController::class, 'saveConfirm'], null);
         $r->add('GET', '/reset-password', [AuthController::class, 'reset'], null);
         $r->add('POST', '/reset-password', [AuthController::class, 'saveReset'], null);
         $r->add('GET', '/register/student', [RegisterController::class, 'student'], null);
@@ -55,7 +57,7 @@ final class Routes
         $r->add('POST', '/profile', [StudentController::class, 'saveProfile'], $student);
 
         $r->add('GET', '/students/{id}', [RecordController::class, 'show'], $staff);
-        $r->add('POST', '/logbooks/{id}/review', [RecordController::class, 'reviewLogbook'], [Role::INDUSTRIAL]);
+        $r->add('POST', '/logbooks/{id}/review', [RecordController::class, 'reviewLogbook'], [Role::COORDINATOR, Role::INDUSTRIAL]);
         $r->add('POST', '/students/{id}/performance', [RecordController::class, 'savePerformance'], [Role::INDUSTRIAL]);
         $r->add('POST', '/students/{id}/visit', [RecordController::class, 'saveVisit'], [Role::UNIVERSITY]);
         $r->add('GET', '/reports/{id}/file', [RecordController::class, 'downloadReport'], $any);
@@ -65,9 +67,11 @@ final class Routes
         $r->add('GET', '/students/export', [CoordinatorController::class, 'export'], $coordinator);
         $r->add('GET', '/organizations', [CoordinatorController::class, 'organizations'], $coordinator);
         $r->add('POST', '/organizations/{id}', [CoordinatorController::class, 'updateOrganization'], $coordinator);
+        $r->add('POST', '/organizations/{id}/remove', [CoordinatorController::class, 'removeOrganization'], $coordinator);
         $r->add('GET', '/supervisors', [CoordinatorController::class, 'supervisors'], $coordinator);
         $r->add('POST', '/supervisors', [CoordinatorController::class, 'addSupervisor'], $coordinator);
         $r->add('POST', '/users/{id}/status', [CoordinatorController::class, 'setStatus'], $coordinator);
+        $r->add('POST', '/users/{id}/remove', [CoordinatorController::class, 'removeUser'], $coordinator);
         $r->add('GET', '/reminders', [CoordinatorController::class, 'reminders'], $coordinator);
         $r->add('POST', '/reminders', [CoordinatorController::class, 'sendReminder'], $coordinator);
         $r->add('GET', '/insights', [CoordinatorController::class, 'insights'], $coordinator);
@@ -79,6 +83,8 @@ final class Routes
         $r->add('POST', '/placements/confirm-all', [PlacementController::class, 'confirmAll'], $coordinator);
         $r->add('POST', '/placements/{id}/confirm', [PlacementController::class, 'confirm'], $coordinator);
         $r->add('POST', '/placements/{id}/complete', [PlacementController::class, 'complete'], $coordinator);
+        $r->add('POST', '/placements/{id}/reopen', [PlacementController::class, 'reopen'], $coordinator);
+        $r->add('POST', '/placements/{id}/move', [PlacementController::class, 'move'], $coordinator);
         $r->add('POST', '/placements/{id}/remove', [PlacementController::class, 'remove'], $coordinator);
         $r->add('POST', '/placements/{id}/supervisor', [PlacementController::class, 'supervisor'], $coordinator);
 

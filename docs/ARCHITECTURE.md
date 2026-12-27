@@ -21,9 +21,15 @@
 
 **Filling the last place.** Placing a student locks the organisation's row and then counts its students. Connections use `READ COMMITTED`, because with the MySQL default the count could still use older data after waiting for the lock, and two students could be given the last place.
 
+**Reviews name a version.** The review form carries a fingerprint of the logbook or report being read. If the student changes it in the meantime, the review is refused and the reviewer is asked to read it again.
+
+**Moving and finishing.** A student who changes organisation keeps the same attachment: dates, logbooks and visits stay, and the new organisation can read them. A placement can only be marked complete when no logbook is waiting for review, and it can be reopened.
+
+**Suspending an organisation.** Its supervisors lose access at once, because the account check on every request also checks the organisation. A coordinator can review their students' logbooks or move the students.
+
 **Reset links.** Only a hash of the link is stored. Links work once, for one hour. A new password also ends every other session.
 
-**Login limits.** Five wrong passwords pause one account from one address for 15 minutes. Higher limits apply to an account or address overall. This slows guessing without letting a stranger easily lock somebody out.
+**Login limits.** Five wrong passwords pause one account from one address for 15 minutes. Higher limits apply to an account or address overall. Each attempt is counted before the password is checked, so many guesses sent at once cannot slip under the limit. Someone using many addresses could still pause an account for a while. Resetting the password by email lifts the pause.
 
 **Drafts are private.** Supervisors see a logbook only after it is submitted.
 
@@ -36,5 +42,5 @@ It is designed for one university on one server. That choice covers the usual qu
 | More than one web server | Not needed | Move sessions and uploads to shared storage |
 | Caching and a content network | The browser caches fonts and styles | Add a content network for `public/assets` |
 | Background jobs | Emails are sent during the request | Add a queue |
-| Request limits | On sign-in and password resets | Add limits at the web server |
+| Request limits | On sign-in, registration and password resets | Add limits at the web server |
 | Splitting the database | Not needed | Add an archive for past years first |

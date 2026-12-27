@@ -1,4 +1,4 @@
-<?php use App\Controllers\RecordController; $coordinator = !$isIndustrial && !$isUniversity; ?>
+<?php use App\Controllers\RecordController; use App\Services\Logbooks; $coordinator = !$isIndustrial && !$isUniversity; ?>
 <h1><?= e($student['full_name']) ?></h1>
 <dl class="facts">
     <div><dt>Student number</dt><dd><?= e($student['student_number']) ?></dd></div>
@@ -10,9 +10,13 @@
 <?php if ($coordinator): ?>
     <div class="actions"><?php if ($student['account_status'] === 'locked'): ?>
         <?= $this->partial('_status_button', ['form' => $form, 'id' => $student['account_id'], 'status' => 'active', 'label' => 'Unlock account', 'class' => 'button-quiet']) ?>
+    <?php elseif ($student['account_status'] === 'pending'): ?>
+        <p class="muted">This student has not confirmed their email address yet.</p>
+        <?= $this->partial('_status_button', ['form' => $form, 'id' => $student['account_id'], 'status' => 'active', 'label' => 'Approve without confirming', 'class' => 'button-quiet']) ?>
     <?php else: ?>
         <?= $this->partial('_status_button', ['form' => $form, 'id' => $student['account_id'], 'status' => 'locked', 'label' => 'Lock account', 'class' => 'button-danger']) ?>
-    <?php endif ?></div>
+    <?php endif ?>
+    <?php if ($placement === null): ?><?= $form->button("/users/{$student['account_id']}/remove", 'Remove account', 'button button-danger', 'Remove this account? Everything the student entered will be deleted.') ?><?php endif ?></div>
 <?php endif ?>
 <?php if ($placement === null): ?>
     <p class="empty">This student does not have a confirmed placement.</p>
@@ -28,8 +32,9 @@
             <?php if ($l['challenges'] !== ''): ?><p class="prose"><strong>Challenges:</strong> <?= e($l['challenges']) ?></p><?php endif ?>
             <?php if ($l['plans'] !== ''): ?><p class="prose"><strong>Next week:</strong> <?= e($l['plans']) ?></p><?php endif ?>
             <?php if (!empty($l['supervisor_comment'])): ?><div class="reply"><p><strong><?= e($l['reviewer'] ?? 'Supervisor') ?></strong>, <?= e(show_date($l['reviewed_at'])) ?></p><p class="prose"><?= e($l['supervisor_comment']) ?></p></div><?php endif ?>
-            <?php if ($isIndustrial && $l['status'] === 'submitted'): ?>
+            <?php if (!$isUniversity && $l['status'] === 'submitted'): ?>
                 <?= $form->open("/logbooks/{$l['id']}/review") ?>
+                    <input type="hidden" name="version" value="<?= e(Logbooks::version($l)) ?>">
                     <div class="field"><label for="comment-<?= e($l['id']) ?>">Comment</label><p class="hint">Needed if you return it, optional if you verify it.</p><textarea id="comment-<?= e($l['id']) ?>" name="comment" rows="3" maxlength="2000"></textarea></div>
                     <div class="actions"><button name="action" value="verify">Verify week <?= e($l['week_number']) ?></button><button name="action" value="return" class="button-quiet">Return for changes</button></div>
                 </form>
@@ -80,6 +85,7 @@
         <?php if (!empty($report['feedback'])): ?><div class="reply"><p class="prose"><?= e($report['feedback']) ?></p></div><?php endif ?>
         <?php if (!$isIndustrial && $report['status'] === 'submitted'): ?>
             <?= $form->open("/reports/{$report['id']}/review") ?>
+                <input type="hidden" name="version" value="<?= e(hash('sha256', $report['stored_name'])) ?>">
                 <?= $form->textarea('feedback', 'Feedback', '', 'Needed if you return it, optional if you accept it.') ?>
                 <div class="actions"><button name="action" value="accept">Accept report</button><button name="action" value="return" class="button-quiet">Return for changes</button></div>
             </form>

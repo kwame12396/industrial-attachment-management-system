@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Controllers;
 
 use App\Core\Db;
+use App\Core\LoginThrottle;
 use App\Core\PasswordPolicy;
 use App\Core\Request;
 use App\Core\Response;
+use App\Core\UserError;
 use App\Core\Validator;
 use App\Domain\Options;
 use App\Domain\Role;
@@ -25,7 +27,7 @@ final class RegisterController extends Controller
     public function saveStudent(Request $request): Response
     {
         $v = new Validator($request);
-        $name = $v->text('full_name', 'your full name', 120);
+        $name = $v->personName('full_name', 'your full name');
         $email = $v->email();
         $number = strtoupper($v->text('student_number', 'your student number', 20));
         if (preg_match('/^(\d{9}|[A-Z]{2,4}\d{7,8})$/D', $number) !== 1) {
@@ -35,13 +37,16 @@ final class RegisterController extends Controller
         $password = $v->newPassword();
 
         if ($v->ok()) {
-            $saved = $this->create($v, $email, $name, Role::STUDENT, $password, 'active', function (int $userId) use ($profile): void {
+            $saved = $this->create($v, $request->ip, $email, $name, Role::STUDENT, $password, 'pending', function (int $userId) use ($profile): void {
+                // Registrations nobody confirmed in time no longer hold on to a student number.
+                $this->app->db->run("DELETE u FROM users u JOIN students s ON s.user_id = u.id WHERE u.status = 'pending' AND s.student_number = ? AND u.reset_expires_at < ?", [$profile['student_number'], date('Y-m-d H:i:s')]);
                 $this->app->db->insert('students', ['user_id' => $userId] + $profile);
             }, 'student_number', 'That email or student number is already registered.');
             if ($saved) {
+                $this->app->auth->sendConfirmation($this->app->db->int('SELECT id FROM users WHERE email = ?', [$email]));
                 $this->app->log('student_registered', $number, $request->ip);
 
-                return $this->done('/', 'Account created. Sign in to continue.');
+                return $this->done('/', 'Almost done. Open the link we have emailed you to confirm your address, then sign in.');
             }
         }
 
@@ -80,13 +85,13 @@ final class RegisterController extends Controller
             'description' => $v->text('description', 'a description', 1000, false),
             'capacity' => $v->int('capacity', 'a number of places', 1, 200),
         ];
-        $name = $v->text('full_name', "the supervisor's full name", 120);
+        $name = $v->personName('full_name', "the supervisor's full name");
         $position = $v->text('position', "the supervisor's position", 100);
         $email = $v->email();
         $password = $v->newPassword();
 
         if ($v->ok()) {
-            $saved = $this->create($v, $email, $name, Role::INDUSTRIAL, $password, 'pending', function (int $userId) use ($organization, $position): void {
+            $saved = $this->create($v, $request->ip, $email, $name, Role::INDUSTRIAL, $password, 'pending', function (int $userId) use ($organization, $position): void {
                 $organizationId = $this->app->db->insert('organizations', $organization);
                 $this->app->db->insert('industrial_supervisors', [
                     'user_id' => $userId, 'organization_id' => $organizationId, 'position' => $position, 'phone' => $organization['contact_phone'],
@@ -113,7 +118,7 @@ final class RegisterController extends Controller
         $organizations = $this->approved();
         $v = new Validator($request);
         $organizationId = (int) $v->choice('organization_id', 'your organisation', array_map(strval(...), array_keys($organizations)));
-        $name = $v->text('full_name', 'your full name', 120);
+        $name = $v->personName('full_name', 'your full name');
         $position = $v->text('position', 'your position', 100);
         $phone = $v->phone();
         $email = $v->email();
@@ -121,7 +126,7 @@ final class RegisterController extends Controller
 
         if ($v->ok()) {
             // Pending until approved: otherwise anyone could pick a company and read its students' records.
-            $saved = $this->create($v, $email, $name, Role::INDUSTRIAL, $password, 'pending', function (int $userId) use ($organizationId, $position, $phone): void {
+            $saved = $this->create($v, $request->ip, $email, $name, Role::INDUSTRIAL, $password, 'pending', function (int $userId) use ($organizationId, $position, $phone): void {
                 $this->app->db->insert('industrial_supervisors', ['user_id' => $userId, 'organization_id' => $organizationId, 'position' => $position, 'phone' => $phone]);
             }, 'email', 'That email is already registered.');
             if ($saved) {
@@ -144,8 +149,11 @@ final class RegisterController extends Controller
     }
 
     /** @param callable(int): void $profile */
-    private function create(Validator $v, string $email, string $name, string $role, string $password, string $status, callable $profile, string $field, string $duplicate): bool
+    private function create(Validator $v, string $ip, string $email, string $name, string $role, string $password, string $status, callable $profile, string $field, string $duplicate): bool
     {
+        if (!(new LoginThrottle($this->app->db))->allowRegistration($ip)) {
+            throw new UserError('Too many accounts have been created from this address. Try again in an hour.');
+        }
         try {
             $this->app->db->transaction(function () use ($email, $name, $role, $password, $status, $profile): void {
                 $profile($this->app->db->insert('users', [

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Domain\Role;
+use App\Services\Logbooks;
 use Tests\AppTestCase;
 
 final class AttachmentTest extends AppTestCase
@@ -42,7 +43,7 @@ final class AttachmentTest extends AppTestCase
         $this->signIn($this->industrial['user_id']);
         $this->post("/logbooks/{$id}/review", ['action' => 'return']);
         self::assertStringContainsString('Enter a comment', $this->flash());
-        $this->post("/logbooks/{$id}/review", ['action' => 'return', 'comment' => 'Add more detail']);
+        $this->post("/logbooks/{$id}/review", ['action' => 'return', 'comment' => 'Add more detail', 'version' => $this->logbookVersion()]);
         self::assertSame('returned', $this->db->one('SELECT status FROM logbooks')['status'] ?? null);
 
         $this->signIn($this->student['user_id']);
@@ -50,12 +51,59 @@ final class AttachmentTest extends AppTestCase
         $this->post('/logbook/1', ['activities' => 'Built and tested the login page', 'action' => 'submit']);
 
         $this->signIn($this->industrial['user_id']);
-        $this->post("/logbooks/{$id}/review", ['action' => 'verify']);
+        $this->post("/logbooks/{$id}/review", ['action' => 'verify', 'version' => $this->logbookVersion()]);
         $this->signIn($this->student['user_id']);
         $this->post('/logbook/1', ['activities' => 'Changed afterwards', 'action' => 'submit']);
         self::assertStringContainsString('can no longer be changed', $this->flash());
         self::assertSame('Built and tested the login page', $this->db->one('SELECT activities FROM logbooks')['activities'] ?? null);
         self::assertSame(200, $this->get('/logbook/1')->status);
+    }
+
+    private function logbookVersion(): string
+    {
+        return Logbooks::version($this->db->one('SELECT * FROM logbooks') ?? []);
+    }
+
+    private function reportVersion(): string
+    {
+        return hash('sha256', (string) ($this->db->one('SELECT stored_name FROM final_reports')['stored_name'] ?? ''));
+    }
+
+    public function testAReviewerCannotApproveAVersionTheyHaveNotSeen(): void
+    {
+        $id = $this->logbook($this->student['id'], 1, 'submitted');
+        $this->db->insert('final_reports', ['student_id' => $this->student['id'], 'stored_name' => 'first.pdf', 'original_name' => 'first.pdf']);
+        $report = $this->db->int('SELECT id FROM final_reports');
+        [$logbookSeen, $reportSeen] = [$this->logbookVersion(), $this->reportVersion()];
+        $this->db->run("UPDATE logbooks SET activities = 'Swapped'");
+        $this->db->run("UPDATE final_reports SET stored_name = 'second.pdf'");
+
+        $this->signIn($this->industrial['user_id']);
+        $this->post("/logbooks/{$id}/review", ['action' => 'verify', 'version' => $logbookSeen]);
+        self::assertStringContainsString('changed this logbook', $this->flash());
+        $this->signIn($this->university['user_id']);
+        $this->post("/reports/{$report}/review", ['action' => 'accept', 'version' => $reportSeen]);
+        self::assertStringContainsString('new version', $this->flash());
+        self::assertSame('submitted', $this->db->one('SELECT status FROM logbooks')['status'] ?? null);
+        self::assertSame('submitted', $this->db->one('SELECT status FROM final_reports')['status'] ?? null);
+
+        // The page itself carries the current version.
+        self::assertStringContainsString($this->reportVersion(), $this->get("/students/{$this->student['id']}")->body);
+    }
+
+    public function testSavingADraftNeverWithdrawsAWeek(): void
+    {
+        $id = $this->logbook($this->student['id'], 1, 'submitted');
+        $this->signIn($this->student['user_id']);
+        self::assertStringNotContainsString('value="draft"', $this->get('/logbook/1')->body);
+        $this->post('/logbook/1', ['activities' => 'Quiet change', 'action' => 'draft']);
+        self::assertStringContainsString('already with your supervisor', $this->flash());
+
+        $this->db->update('logbooks', $id, ['status' => 'returned']);
+        $this->post('/logbook/1', ['activities' => 'Working on it', 'action' => 'draft']);
+        $row = $this->db->one('SELECT * FROM logbooks') ?? [];
+        self::assertSame(['returned', 'Working on it'], [$row['status'], $row['activities']]);
+        self::assertNotNull($row['submitted_at']);
     }
 
     public function testFutureAndMissingWeeksAreClosed(): void
@@ -134,14 +182,14 @@ final class AttachmentTest extends AppTestCase
         self::assertSame(404, $this->get("/reports/{$report['id']}/file")->status);
 
         $this->signIn($this->university['user_id']);
-        $this->post("/reports/{$report['id']}/review", ['action' => 'return', 'feedback' => 'Add a conclusion']);
+        $this->post("/reports/{$report['id']}/review", ['action' => 'return', 'feedback' => 'Add a conclusion', 'version' => $this->reportVersion()]);
         $this->signIn($this->student['user_id']);
         self::assertStringContainsString('Add a conclusion', $this->get('/final-report')->body);
         $this->post('/final-report', [], ['report' => $this->upload('Final 2.pdf', $pdf)]);
         self::assertFileDoesNotExist($this->config->get('STORAGE_PATH') . '/uploads/' . $report['stored_name']);
 
         $this->signIn($this->university['user_id']);
-        $this->post("/reports/{$report['id']}/review", ['action' => 'accept']);
+        $this->post("/reports/{$report['id']}/review", ['action' => 'accept', 'version' => $this->reportVersion()]);
         $this->signIn($this->student['user_id']);
         $this->post('/final-report', [], ['report' => $this->upload('Final 3.pdf', $pdf)]);
         self::assertStringContainsString('can no longer be replaced', $this->flash());

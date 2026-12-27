@@ -1,5 +1,19 @@
 # Changelog
 
+## 2.0.1
+
+### Added
+
+- User guide, setup guide, rules, database and route references, security and development pages
+- A test that compares the documentation with the code
+
+### Fixed
+
+- A student whose confirmation link had expired could not get back in by resetting their password. A reset now confirms their email address as well. Supervisors still need the coordinator's approval.
+- The installer showed a stack trace when `.env` was missing. It now says what to do.
+
+The database has not changed.
+
 ## 2.0.0
 
 Rewritten from the start. Version 1 is still available under the `v1.0.0` tag. The database layout is different, so version 1 data does not carry over.

@@ -153,6 +153,17 @@ final class AuthTest extends AppTestCase
         self::assertSame(200, $this->get('/account')->status);
     }
 
+    public function testGuessingTheCurrentPasswordIsLimited(): void
+    {
+        $this->signIn($this->user(Role::COORDINATOR));
+        $new = ['password' => 'green kettle moon', 'password_confirm' => 'green kettle moon'];
+        for ($i = 0; $i < 5; $i++) {
+            $this->post('/account/password', $new + ['current_password' => 'wrong']);
+        }
+
+        self::assertStringContainsString('Too many attempts', $this->post('/account/password', $new + ['current_password' => self::PASSWORD])->body);
+    }
+
     public function testEveryResponseHasSecurityHeaders(): void
     {
         foreach ([$this->get('/'), $this->get('/missing'), $this->get('/dashboard')] as $response) {

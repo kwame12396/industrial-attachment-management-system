@@ -34,6 +34,12 @@ docker compose exec app php bin/install.php --demo
 
 Open <http://localhost:8080>. The second command prints the demo password. The people and organisations in the demo are invented.
 
+Emails are not sent while you try it out. To read them, run:
+
+```
+docker compose exec app sh -c 'cat storage/mail/*'
+```
+
 ## Set it up with XAMPP
 
 You need PHP 8.2 or newer, and MariaDB 10.4 or MySQL 8.0.16 or newer.
@@ -93,6 +99,7 @@ tests/             unit tests and whole-request tests
 ## Known limits
 
 - Emails are sent during the request, so a slow mail server slows the page.
+- Someone using many addresses can still pause sign-in for one account for 15 minutes at a time.
 - There is no two-step sign-in.
 - Student numbers are not checked against a university list. The coordinator can remove an account that used someone else's number.
 - Finished attachments stay in the same list. There is no separate archive for each year yet.

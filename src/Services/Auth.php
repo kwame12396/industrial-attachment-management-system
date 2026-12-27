@@ -156,14 +156,14 @@ final class Auth
         $this->mailer->send(
             (string) $row['email'],
             'Confirm your email address',
-            "Hello {$row['full_name']}\n\nOpen this link within three days to finish creating your attachment system account:\n{$link}\n\nIf you did not register, ignore this email.",
+            "Hello {$row['full_name']}\n\nOpen this link within three days to finish creating your attachment system account:\n{$link}\n\nIf you did not register, do not open it.",
         );
     }
 
     public function confirmEmail(string $token): bool
     {
         return $this->db->run(
-            "UPDATE users SET status = 'active', reset_token_hash = NULL, reset_expires_at = NULL WHERE reset_token_hash = ? AND reset_expires_at > ? AND status = 'pending'",
+            "UPDATE users SET status = 'active', reset_token_hash = NULL, reset_expires_at = NULL, link_sent_at = NULL WHERE reset_token_hash = ? AND reset_expires_at > ? AND status = 'pending'",
             [hash('sha256', $token), date('Y-m-d H:i:s')],
         ) === 1;
     }
@@ -210,8 +210,11 @@ final class Auth
         (new LoginThrottle($this->db))->clearAccount((string) ($row['email'] ?? ''));
     }
 
-    public function changePassword(User $user, string $current, string $new): void
+    public function changePassword(User $user, string $current, string $new, string $ip): void
     {
+        if (!(new LoginThrottle($this->db))->allow($user->email, $ip)) {
+            throw new UserError('Too many attempts. Wait ' . LoginThrottle::MINUTES . ' minutes, then try again.');
+        }
         $row = $this->db->one('SELECT password_hash FROM users WHERE id = ?', [$user->id]);
         if ($row === null || !password_verify($current, (string) $row['password_hash'])) {
             throw new UserError('Your current password is not correct.');

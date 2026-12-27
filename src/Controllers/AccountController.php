@@ -49,7 +49,7 @@ final class AccountController extends Controller
         $new = $v->newPassword();
         if ($v->ok()) {
             try {
-                $this->app->auth->changePassword($this->user(), $request->secret('current_password'), $new);
+                $this->app->auth->changePassword($this->user(), $request->secret('current_password'), $new, $request->ip);
                 $this->app->log('password_changed', '', $request->ip);
 
                 return $this->done('/account', 'Password changed. Other devices have been signed out.');

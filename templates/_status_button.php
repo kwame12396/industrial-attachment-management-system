@@ -1,0 +1,1 @@
+<?= $form->open("/users/{$id}/status", false, 'inline-form') ?><input type="hidden" name="status" value="<?= e($status) ?>"><button class="<?= e($class) ?>"<?= $status === 'locked' ? ' data-confirm="Lock this account? The person will be signed out."' : '' ?>><?= e($label) ?></button></form>

@@ -1,64 +1,97 @@
 # Industrial Attachment Management System (IAMS)
 
-A role-based web platform that runs the entire student work-placement lifecycle:
-matching students to organizations, tracking weekly logbooks, collecting supervisor
-assessments, and giving coordinators live oversight — replacing the email-and-spreadsheet
-workflow universities typically use.
+A web system that runs student work placements from start to finish. It matches students with organisations, follows each logbook week by week, collects supervisors' marks, and shows the coordinator who needs help.
 
-## The four roles
+Built with PHP, MySQL and plain JavaScript. There is no framework and nothing to install to run it beyond PHP and a database.
+
+![A student's attachment page, with one tab for each week of the logbook](docs/images/student.png)
+
+## Who uses it
 
 | Role | What they can do |
 |---|---|
-| **Coordinator** | Match students to organizations, manage allocations, track submissions, send reminders, view ratings insights, generate reports |
-| **Student** | View allocation, submit weekly logbooks and final reports, rate the host company, receive notifications |
-| **Industrial supervisor** (host company) | Review assigned students, verify logbooks, submit progress reports |
-| **University supervisor** | Record site-visit assessments (presentation, project knowledge, attitude) per visit |
+| **Coordinator** | Approves organisations and supervisors, matches and places students, assigns university supervisors, reviews final reports, sends reminders, sees company ratings and the activity log, downloads results |
+| **Student** | Writes a logbook each week, uploads the final report, rates the organisation, gets notifications |
+| **Industrial supervisor** | Verifies or returns logbooks and writes one performance report for each student at their organisation |
+| **University supervisor** | Records marks for two visits and reviews final reports for the students assigned to them |
 
-## Features
+## Main features
 
-- **Student–organization matching** with allocation management
-- **Digital logbooks** — weekly submissions with supervisor verification
-- **Assessment workflows** — structured scoring across multiple site visits
-- **Notifications** — per-user, with read tracking and due dates
-- **Ratings & insights** — students rate host companies; coordinators see trends
-- **Login hardening** — attempt tracking with lockout, common-password blocklist,
-  hashed passwords (`password_hash`), student-ID format validation
+- **Matching.** Each student and organisation pair is scored out of 100: location 30, field 40, skills 30. The system then picks the set of placements with the best total score. Nobody is notified until the coordinator confirms.
+- **Logbooks.** Each week is a draft, submitted, returned or verified. Weeks that are late are marked for the student and the coordinator. A verified week cannot be changed.
+- **Assessments.** An industrial report out of 40 and two university visits out of 50 each.
+- **Private records.** Supervisors can only open their own students. Uploaded reports are kept outside the public folder.
+- **Account safety.** Hashed passwords, login lockout, emailed reset links that work once, and approval for every supervisor account.
 
-## Tech stack
+![The coordinator's overview, listing what needs attention](docs/images/coordinator.png)
 
-| Layer | Tech |
-|---|---|
-| Backend | PHP 8 (mysqli) |
-| Database | MySQL / MariaDB |
-| Frontend | HTML, CSS (Bootstrap-styled alerts), vanilla JavaScript |
-| Extras | Python launcher script (`launch_iams.py`) for local development |
+## Try it with Docker
 
-## Getting started
+```
+docker compose up -d --build
+docker compose exec app php bin/install.php --demo
+```
 
-1. Run a local PHP + MySQL stack (XAMPP/WAMP/LAMP, PHP 8.0+).
-2. Create the database and import `database.sql`.
-3. Adjust the constants at the top of `config/database.php`
-   (`DB_HOST`, `DB_USER`, `DB_PASS`, `DB_NAME`, MySQL port, `BASE_URL`).
-4. Serve the project root with Apache and open `index.php` —
-   or use `python launch_iams.py` to start everything in one step.
+Open <http://localhost:8080>. The second command prints the demo password. The people and organisations in the demo are invented.
+
+## Set it up with XAMPP
+
+You need PHP 8.2 or newer, and MariaDB 10.4 or MySQL 8.0.16 or newer.
+
+1. Put this folder in `htdocs`.
+2. Copy `.env.example` to `.env`. Set `APP_URL` to the address of the folder, such as `http://localhost/industrial-attachment-management-system`, and fill in the database details.
+3. Run `php bin/install.php --demo` to create the database with demo data.
+4. Open the address you set in `APP_URL`.
+
+For real use, leave out `--demo` and create a coordinator instead:
+
+```
+php bin/install.php --coordinator=name@example.com --name="Full Name"
+```
+
+This prints a link for choosing a password. No account is created with a default password.
+
+While `MAIL_DRIVER=log`, emails are saved as text files in `storage/mail` instead of being sent.
+
+## Before putting it online
+
+- Set `APP_ENV=production` and an `https://` address in `APP_URL`.
+- Point the web server at the `public` folder.
+- Use a database user that can only reach this database.
+- Set `MAIL_DRIVER=mail` and `MAIL_FROM`, and check that emails arrive.
+- Back up the database and `storage/uploads`.
+
+## Tests
+
+```
+composer install
+composer test
+composer analyse
+```
+
+The tests wipe their own database, which must have a name ending in `_test`. Set `TEST_DB_HOST`, `TEST_DB_PORT`, `TEST_DB_USER` and `TEST_DB_PASS` if yours are different from the XAMPP defaults. GitHub runs the same checks on every push, against MariaDB 10.4 and MySQL 8.4.
 
 ## Project structure
 
 ```
-├── config/
-│   ├── database.php        # DB connection + shared helpers (auth, notifications, logging)
-│   └── icons.php
-├── modules/
-│   ├── coordinator/        # matching, allocations, reports, reminders, insights
-│   ├── student/            # dashboard, logbooks, final report, ratings
-│   ├── industrial_supervisor/
-│   └── university_supervisor/
-├── assets/                 # css, images, uploads (git-ignored at runtime)
-├── database.sql            # schema
-└── index.php               # login / role router
+bin/install.php    creates the database, a coordinator or the demo data
+database/          schema.sql, with 14 tables
+public/            the only folder the web server shows: index.php, styles, script, font
+src/
+  Routes.php       every URL and which roles may use it
+  App.php          turns a request into a response
+  Controllers/     read the form, call a service, choose a page
+  Services/        matching, placements, logbooks, sign-in, notifications
+  Domain/          roles, choice lists and the week plan
+  Core/            database, sessions, forms, uploads and other shared parts
+templates/         the pages
+tests/             unit tests and whole-request tests
 ```
 
----
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the main decisions. [CHANGELOG.md](CHANGELOG.md) lists what changed from version 1.
 
-Built by **Kwame Boateng** ([@kwame12396](https://github.com/kwame12396)) — AI automation
-& full-stack development.
+## Known limits
+
+- Emails are sent during the request, so a slow mail server slows the page.
+- There is no two-step sign-in.
+- Finished attachments stay in the same list. There is no separate archive for each year yet.
